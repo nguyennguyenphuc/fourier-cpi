@@ -1,0 +1,59 @@
+BƯỚC 1: TIỀN XỬ LÝ & PHÂN TÁCH CHUỖI (Time-Domain Decomposition)
+1.	Dữ liệu đầu vào: Tập dữ liệu FRED-MD gồm 13 biến vĩ mô tần suất tháng (566 dòng tổng cộng).
+2.	Biến đổi phi tuyến: Áp dụng hàm Logarit tự nhiên cho 9 biến có bản chất tích lũy (CPIAUCSL, M2SL, TWEXAFEGSMTHx, WPSFD49207, WPSID61, OILPRICEx, PPICMM, CES2000000008, PERMIT). Giữ nguyên mức tuyến tính (Level) cho 4 biến dạng tỷ lệ (FEDFUNDS, UNRATE, CUMFNS, UMCSENTx).
+3.	Lọc xu hướng một chiều (One-Sided Detrending): Sử dụng Bộ lọc Hamilton (Thư viện QuantEcon) với tham số tối ưu h=6 và p=4 để phân rã chuỗi đã biến đổi.
+	- Thu được mảng Xu hướng dài hạn (trends_valid) – Giữ riêng để khôi phục sau này.
+	- Thu được mảng Chu kỳ dừng + Nhiễu (df_stationary) – Trở thành dữ liệu cốt lõi cho các bước tiếp theo. Độ dài chuỗi bị rút ngắn đi 9 dòng đầu tiên do độ trễ của bộ lọc.
+
+BƯỚC 2: KIỂM TRA TÍNH DỪNG CỦA DỮ LIỆU GỐC (Stationarity Verification)
+Kiểm chứng Thống kê: Chạy đồng thời 4 bài kiểm định tính dừng (ADF, KPSS, DF-GLS, Phillips-Perron) trên mảng df_stationary (Gốc) để thiết lập Benchmark về tính dừng của dữ liệu trước khi Augment.
+
+BƯỚC 3: TÁCH TẬP VÀ XÁC ĐỊNH Lags TỐI ƯU (Data Split & Feature Selection)
+1. Phân tách Thời gian: Cắt df_stationary và trends_valid thành tập Train (đến T3/2025) và tập Test (12 tháng: T4/2025 - T3/2026). Từ đây, tập Test bị khóa hoàn toàn.
+2. Phát hiện Tín hiệu (Trên tập Train): Vẽ biểu đồ Tương quan chéo (CCF) giữa các biến ngoại sinh với CPIAUCSL. Vẽ PACF cho riêng biến mục tiêu để tìm bậc tự hồi quy (AR). Biểu đồ CCF lấy top 3 tương quan cao nhất của mỗi cột
+3. Kiểm chứng Lượng hóa (ARDL / OLS): Đưa các Lags ứng viên vào mô hình hồi quy OLS từng bước. Chỉ giữ lại các độ trễ làm giảm Tiêu chuẩn Thông tin Bayesian Schwarz (SBIC) so với mô hình rỗng.
+4. Chốt Đặc trưng: Tạo từ điển opt_lags_selective chứa danh sách các độ trễ có ý nghĩa cấu trúc thực sự, loại bỏ nhiễu đa cộng tuyến.
+
+BƯỚC 4: TĂNG CƯỜNG DỮ LIỆU PHỔ ĐA KỊCH BẢN (Ablation Eco-FreqAugmentation)
+(Chỉ thực hiện trên tập train_stationary)
+1.	Chuẩn hóa Không gian: Áp dụng StandardScaler lên train_stationary để đưa về thang đo Z-score đồng nhất.
+2.	Biến đổi Fourier (FFT): Chuyển không gian Z-score sang miền tần số. Xác định các chỉ mục tần số (k_low,k_high) tương ứng với dải Chu kỳ Kinh doanh (18 – 96 tháng) và dải Nhiễu (< 18 tháng).
+3.	Thiết kế Thực nghiệm Bóc tách (Ablation Scenarios): Để đánh giá tác động của việc bảo toàn nhân quả thời gian so với đa dạng hóa cấu trúc, chúng tôi thiết kế 4 kịch bản thao tác trên dải Business Cycle:
+	- Kịch bản 1 (Baseline - Không Augment): Chỉ sử dụng train_stationary gốc làm đối chứng tiêu chuẩn.
+	- Kịch bản 2 (The Chaos - Vector Amp & Vector Phase):
+		+ Thao tác: Mỗi biên độ trong vùng Cycle bị nhân với một hệ số α_k ngẫu nhiên riêng biệt. Mỗi góc pha bị cộng một góc Δθ_k ngẫu nhiên riêng biệt.
+		+ Mục đích (Đối chứng tiêu cực): Cố tình phá nát hình thái sóng và nhân quả thời gian. Phục vụ việc chứng minh các mô hình học máy dạng bảng (Tabular ML) sẽ thất bại nếu luật nhân quả bị vi phạm.
+	- Kịch bản 3 (The Time-Warper - Co giãn Tần số Tuyến tính & Scalar Amp):
+		+ Thao tác: Sử dụng Kéo dãn/Bóp méo trục tần số bằng Nội suy Spline (Linear Frequency Scaling) để tua nhanh/chậm chu kỳ kinh tế bằng một hệ số duy nhất β∼[0.85,1.15]. Kết hợp nhân toàn bộ Biên độ với một hằng số duy nhất (Scalar α).
+		+ Mục đích (Đột phá cấu trúc): Thay đổi Nhịp độ (Tempo) của khủng hoảng nhưng vẫn bảo toàn tỷ lệ Nhân Quả (Lead-Lag causality). Đây là kịch bản thách thức nhất nhưng hứa hẹn mang lại khả năng tổng quát hóa cao nhất.
+	- Kịch bản 4 (The Synchronizer - Scalar Amp & Scalar Phase):
+		+ Thao tác: Khởi tạo một hằng số vô hướng α∼U(0.5,3.0) và một góc dịch pha Δθ∼N(0,0.5). Sau đó, nhân hằng số α vào toàn bộ các Biên độ (Amplitudes) và cộng góc Δθ vào toàn bộ các Pha (Phases) thuộc dải Chu kỳ Kinh doanh (k_low < k ≤ k_high).
+		+ Mục đích (Bảo thủ an toàn): Giữ nguyên tuyệt đối hình thái các con sóng (chỉ làm chúng đồng loạt cao lên hoặc thấp xuống) và trượt toàn bộ các sự kiện kinh tế đi một khoảng thời gian cố định. Thao tác này bảo toàn 100% cấu trúc tương quan chéo (cross-correlation) đa biến, là kịch bản an toàn nhất về mặt Kinh tế lượng.
+
+4.	Xử lý Nhiễu (Áp dụng chung cho Kịch bản 2, 3, 4):
+	- Trên dải tần số Noise, áp dụng Xáo trộn Pha Đồng bộ (Synchronous Shuffling).
+	- Sinh một mảng chỉ mục xáo trộn ngẫu nhiên duy nhất và áp dụng lên các góc pha của dải Noise cho đồng thời cả 13 biến. Việc này tạo ra sự đa dạng cho nhiễu đo lường ngắn hạn mà vẫn bảo tồn hoàn hảo phân phối xác suất nguyên bản.
+5.	Khôi phục: Dùng IFFT và nghịch đảo StandardScaler để thu được các tập train_stationary_aug tương ứng với từng kịch bản.
+
+BƯỚC 5: KIỂM TOÁN DỮ LIỆU TĂNG CƯỜNG (Validation)
+1. Đưa các tập train_stationary_aug qua bộ kiểm định tính dừng (ADF, KPSS, PP, DF-GLS).
+2. Tự động loại bỏ các quỹ đạo mất tính dừng toàn cục. Cho phép thất bại cục bộ ở DF-GLS do sự khuếch đại có chủ đích của các cú sốc chu kỳ kinh doanh.
+
+BƯỚC 6: XÂY DỰNG KHÔNG GIAN ĐẶC TRƯNG HỌC MÁY (Feature Space Engineering)
+1.	Tạo Lag Features: Dùng từ điển opt_lags_selective để trải phẳng các tập train_stationary, train_stationary_aug (của từng kịch bản), và test_stationary thành ma trận 2D.
+(Sử dụng kỹ thuật Stitching: ghép đuôi tập Train gốc vào đầu tập Test trước khi Shift để bảo toàn đủ 12 tháng dự báo).
+2.	Gộp Dữ liệu Huấn luyện: Đối với mỗi kịch bản, gộp tập Train gốc và tập Train Augmented lại: X_train_combined = X_train_orig + X_train_aug_scenario_X.
+3.	In ra dataframe X_train_orig, dataframe X_train_aug_scenario_X (X_train của từng kịch bản)
+
+BƯỚC 7: DỰ BÁO, ĐÁNH GIÁ & KHÔI PHỤC THANG ĐO (Forecasting & Reconstruction)
+(Vòng lặp này được chạy cho Baseline (chỉ dùng dữ liệu gốc) và cho từng Kịch bản 2, 3)
+1.	Huấn luyện: Train các mô hình Tabular ML (XGBoost, Random Forest, Linear Regression) trên tập X_train_combined.
+2.	Dự báo (One-step-ahead): Dự báo phần chu kỳ cho 12 tháng của tập test: y_pred_cycle=model.predict(X_test_orig_scaled)
+3.	Khôi phục thang đo gốc:
+	- Trích xuất mảng xu hướng 12 tháng tương lai: trend_test.
+	- Cộng chu kỳ dự báo với xu hướng: y_pred_log=trend_test+y_pred_cycle.
+	- Nghịch đảo Logarit (do CPI thuộc nhóm Log): Y^(original)_test=exp⁡(y_pred_log)
+4.	Đánh giá Hiệu suất:
+	- Tính toán các chỉ số MAE, RMSE, MAPE, và Theil's U trực tiếp trên Thang đo gốc (Absolute Level) bằng cách so sánh Y^(original)_test dự báo với giá trị thực tế của tập test gốc.
+	- Lập bảng Ablation Study để chứng minh kịch bản nào (A, B hay C) mang lại Loss thấp nhất.
+	- Trình bày biểu đồ Line Chart so sánh xu hướng giữa Baseline, Kịch bản tối ưu, và Ground Truth.

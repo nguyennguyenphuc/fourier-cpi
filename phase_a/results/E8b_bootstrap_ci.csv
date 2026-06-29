@@ -1,0 +1,4 @@
+Model,Scenario,Delta_MSE_actual,CI_lo,CI_hi,Significant,N_boot
+LinearReg,sync_vs_noaug,0.073273,0.03462,0.115995,1,1000
+RandomForest,sync_vs_noaug,0.173271,0.056728,0.324234,1,1000
+XGBoost,sync_vs_noaug,0.139146,0.025432,0.244293,1,1000

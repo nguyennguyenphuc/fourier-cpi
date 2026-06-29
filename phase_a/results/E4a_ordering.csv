@@ -1,0 +1,4 @@
+Model,full_ordering,sync_lt_chaos,sync_lt_baseline,p_sync_lt_chaos_binom
+LinearReg,4/20,10/20,20/20,0.5880985260009766
+RandomForest,6/20,11/20,20/20,0.41190147399902344
+XGBoost,6/20,10/20,19/20,0.5880985260009766

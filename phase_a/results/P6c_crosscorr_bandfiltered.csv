@@ -1,0 +1,4 @@
+Scenario,band,max_abs_dev,mean_abs_dev
+sync,BC-only,0.0589,0.014
+warper,BC-only,0.1055,0.0262
+chaos,BC-only,0.7324,0.2061
